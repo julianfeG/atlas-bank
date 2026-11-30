@@ -9,8 +9,11 @@ import com.atlas.bank.atlas_bank.transaction.model.Transaction;
 import com.atlas.bank.atlas_bank.account.repository.AccountRepository;
 import com.atlas.bank.atlas_bank.transaction.repository.TransactionRepository;
 import com.atlas.bank.atlas_bank.transaction.service.event.TransactionExecutedEvent;
+import com.atlas.bank.atlas_bank.transaction.service.exception.FraudCheckException;
 import com.atlas.bank.atlas_bank.transaction.service.factory.TransactionFactory;
 import com.atlas.bank.atlas_bank.transaction.service.fee.FeeCalculator;
+import com.atlas.bank.atlas_bank.transaction.service.fraud.FraudCheckResult;
+import com.atlas.bank.atlas_bank.transaction.service.fraud.FraudChecker;
 import jakarta.transaction.Transactional;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -23,15 +26,18 @@ public class TransferService extends TransactionProcessor<TransferContext> imple
     private final AccountRepository accountRepository;
     private final List<FeeCalculator> feeCalculators;
     private final ApplicationEventPublisher eventPublisher;
+    private final FraudChecker fraudChecker;
 
     public TransferService(TransactionRepository transactionRepository,
                            AccountRepository accountRepository,
                            List<FeeCalculator> feeCalculators,
-                           ApplicationEventPublisher eventPublisher) {
+                           ApplicationEventPublisher eventPublisher,
+                           FraudChecker fraudChecker) {
         super(transactionRepository);
         this.accountRepository = accountRepository;
         this.feeCalculators = feeCalculators;
         this.eventPublisher = eventPublisher;
+        this.fraudChecker = fraudChecker;
     }
 
     @Override
@@ -68,6 +74,11 @@ public class TransferService extends TransactionProcessor<TransferContext> imple
         // Validar los fondos
         if (context.from().getBalance().compareTo(context.amount()) < 0) {
             throw new InsufficientFundsException(context.from().getId(), context.from().getBalance(), context.amount());
+        }
+
+        FraudCheckResult fraudCheckResult = fraudChecker.check(context.from().getId(), context.amount());
+        if(fraudCheckResult.blocked()) {
+            throw new FraudCheckException(fraudCheckResult.reason());
         }
     }
 
