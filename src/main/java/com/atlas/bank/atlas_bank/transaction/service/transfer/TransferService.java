@@ -14,6 +14,7 @@ import com.atlas.bank.atlas_bank.transaction.service.factory.TransactionFactory;
 import com.atlas.bank.atlas_bank.transaction.service.fee.FeeCalculator;
 import com.atlas.bank.atlas_bank.transaction.service.fraud.FraudCheckResult;
 import com.atlas.bank.atlas_bank.transaction.service.fraud.FraudChecker;
+import com.atlas.bank.atlas_bank.transaction.validation.chain.TransferValidator;
 import jakarta.transaction.Transactional;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -26,19 +27,19 @@ public class TransferService extends TransactionProcessor<TransferContext> imple
     private final AccountRepository accountRepository;
     private final List<FeeCalculator> feeCalculators;
     private final ApplicationEventPublisher eventPublisher;
-    private final FraudChecker fraudChecker;
+    private final List<TransferValidator> validators;
 
     public TransferService(TransactionRepository transactionRepository,
                            AccountRepository accountRepository,
                            List<FeeCalculator> feeCalculators,
                            ApplicationEventPublisher eventPublisher,
-                           FraudChecker fraudChecker) {
+                           List<TransferValidator> validators) {
         super(transactionRepository);
         this.accountRepository = accountRepository;
         this.feeCalculators = feeCalculators;
         this.eventPublisher = eventPublisher;
-        this.fraudChecker = fraudChecker;
-    }
+        this.validators = validators;
+;    }
 
     @Override
     @Transactional
@@ -63,23 +64,7 @@ public class TransferService extends TransactionProcessor<TransferContext> imple
 
     @Override
     protected void validate(TransferContext context) {
-        // Validar que la cuenta esté activa
-        if (context.from().getStatus() != AccountStatus.ACTIVE) {
-            throw new AccountNotActiveException(context.from().getId(), context.from().getStatus().name());
-        }
-        if (context.to().getStatus() != AccountStatus.ACTIVE) {
-            throw new AccountNotActiveException(context.to().getId(), context.to().getStatus().name());
-        }
-
-        // Validar los fondos
-        if (context.from().getBalance().compareTo(context.amount()) < 0) {
-            throw new InsufficientFundsException(context.from().getId(), context.from().getBalance(), context.amount());
-        }
-
-        FraudCheckResult fraudCheckResult = fraudChecker.check(context.from().getId(), context.amount());
-        if(fraudCheckResult.blocked()) {
-            throw new FraudCheckException(fraudCheckResult.reason());
-        }
+        validators.forEach(validator -> validator.validate(context));
     }
 
     @Override
